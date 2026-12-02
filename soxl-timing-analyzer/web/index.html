@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="SOXL 분석기">
+  <meta name="theme-color" content="#070d19">
+  <title>SOXL ETF 멀티지표 진입·매도 타이밍 분석기 v2.0</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="app-header">
+  <div class="header-inner">
+    <div class="header-top-row">
+      <div class="brand-wrap">
+        <div class="brand-badge">3X</div>
+        <div style="min-width:0;">
+          <h1 class="brand-title">SOXL 타이밍 분석기</h1>
+          <div class="brand-sub">
+            <span id="dataMetaText">데이터 불러오는 중...</span>
+            <span id="regimePill" class="pill pill-blue">레짐 분석중</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="live-quote">
+        <span id="marketSessionBadge" class="session-badge session-closed">장마감</span>
+        <span class="muted" style="font-size:12px;font-weight:700;">SOXL</span>
+        <span id="livePrice" class="live-price num">--</span>
+        <span id="liveChg" class="live-chg num">--</span>
+        <span id="extQuoteText" class="ext-quote num hidden"></span>
+        <span id="binanceQuoteBadge" class="binance-badge hidden" title="바이낸스 SOXLUSDT 24시간 무기한 선물 시세"></span>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <select id="dataRangeSelect" class="ctrl-select header-range-select">
+        <option value="2y">2년</option>
+        <option value="5y">5년</option>
+        <option value="10y" selected>10년</option>
+        <option value="max">전체</option>
+      </select>
+      <button id="btnAutoRefresh" class="btn btn-sm btn-live active" title="1분 간격 자동 실시간 갱신 켜기/끄기">
+        <span class="live-dot"></span>
+        <span id="autoRefreshText">1분 자동갱신 60초</span>
+      </button>
+      <button id="btnRefresh" class="btn btn-primary btn-sm">🔄 갱신</button>
+      <button id="btnIphoneModal" class="btn btn-sm">📱 아이폰</button>
+      <label class="btn btn-sm" style="cursor:pointer;">
+        📂 CSV
+        <input id="csvFileInput" type="file" accept=".csv,text/csv" style="display:none;">
+      </label>
+    </div>
+  </div>
+</header>
+
+<nav class="desktop-nav" role="tablist">
+  <button class="nav-tab active" data-tab="signal">🎯 오늘의 시그널</button>
+  <button class="nav-tab" data-tab="chart">📈 인터랙티브 차트</button>
+  <button class="nav-tab" data-tab="backtest">🧪 전략 백테스트</button>
+  <button class="nav-tab" data-tab="money">💰 분할매수·손절</button>
+  <button class="nav-tab" data-tab="leverage">⚡ 바이낸스 청산가</button>
+  <button class="nav-tab" data-tab="guide">📖 초보자 가이드</button>
+</nav>
+
+<main class="main-wrap">
+  <!-- Visible ONLY when JavaScript is blocked (e.g. iOS QuickLook / KakaoTalk / Files preview) -->
+  <div id="quicklookBanner" class="quicklook-notice">
+    <b>📱 iOS 미리보기(QuickLook) 안내:</b>
+    아이폰 카카오톡·파일 앱 미리보기에서는 보안 정책상 JavaScript가 차단되어 탭 전환과 계산기 기능이 동작하지 않습니다.
+    아래 정적 리포트와 차트 스냅샷은 그대로 확인하실 수 있으며, <b>전체 실시간·인터랙티브 기능</b>은
+    PC에서 <b>아이폰_방화벽_허용.bat</b> 실행 후 Wi-Fi QR 스캔 또는 <b>아이폰_외부접속_터널실행.bat</b>(HTTPS 링크)으로 Safari에서 열어 이용해 주세요!
+  </div>
+
+  <div id="warningBanner" class="banner-notice hidden">
+    <span id="warningText"></span>
+    <button id="btnDismissWarn" class="btn btn-sm">닫기</button>
+  </div>
+
+  <!-- TAB 1: SIGNAL DASHBOARD -->
+  <section id="tab-signal" class="tab-panel">
+    <div id="actionHero" class="action-hero neutral">
+      <div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <span id="heroDatePill" class="pill pill-blue">기준일 --</span>
+          <span id="heroRegimePill" class="pill pill-blue">--</span>
+          <span id="dataConfidencePill" class="pill pill-green">데이터 신뢰도: 확인중</span>
+        </div>
+        <h2 id="heroActionTitle" class="action-title">시그널 계산 중...</h2>
+        <p id="heroActionDesc" class="action-desc"></p>
+      </div>
+      <div class="score-duo">
+        <div class="score-box">
+          <div class="score-label">매수 매력도 (과매도)</div>
+          <div id="entryScoreNum" class="score-num pos">--</div>
+          <div class="score-bar-track"><div id="entryScoreBar" class="score-bar-fill" style="width:0%;background:var(--green);"></div></div>
+          <div id="entryThresholdHint" class="muted" style="font-size:11px;margin-top:4px;">46+ 정찰 · 55+ 분할 · 72+ 적극</div>
+        </div>
+        <div class="score-box">
+          <div class="score-label">매도 압력 (과열/익절)</div>
+          <div id="exitScoreNum" class="score-num neg">--</div>
+          <div class="score-bar-track"><div id="exitScoreBar" class="score-bar-fill" style="width:0%;background:var(--red);"></div></div>
+          <div id="exitThresholdHint" class="muted" style="font-size:11px;margin-top:4px;">55+ 1차익절 · 72+ 적극매도</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-4" id="kpiGrid" style="margin-bottom:14px;"></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 class="card-title">🟢 매수 매력도 세부 구성 (100점 환산)</h3>
+        <div id="entryBreakdownBox"></div>
+      </div>
+      <div class="card">
+        <h3 class="card-title">🔴 매도·익절 압력 세부 구성 (100점 환산)</h3>
+        <div id="exitBreakdownBox"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">
+        <span>📋 지표별 판정 근거 리포트</span>
+        <span class="muted" style="font-size:12px;">SOXL + 기초지수(SOXX) + VIX + 미 10년물 국채금리 종합</span>
+      </h3>
+      <div id="rationaleList"></div>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">
+        <span>📰 미국 반도체 · AI · 채권 주요 뉴스</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="newsSentimentSummary" class="pill pill-blue">수집 중...</span>
+          <span id="newsMetaText" class="muted" style="font-size:12px;">1시간 자동갱신 대기</span>
+          <button id="btnRefreshNews" class="btn btn-sm">🔄 뉴스 갱신</button>
+        </div>
+      </h3>
+      <div class="news-toolbar">
+        <div class="btn-group" id="newsCategoryGroup">
+          <button class="btn btn-sm active" data-cat="all">전체</button>
+          <button class="btn btn-sm" data-cat="semi">💾 반도체</button>
+          <button class="btn btn-sm" data-cat="ai">🤖 AI</button>
+          <button class="btn btn-sm" data-cat="bond">🏛️ 채권·금리</button>
+          <button class="btn btn-sm" data-cat="macro">🌍 거시·증시</button>
+        </div>
+        <div class="btn-group" id="newsLangGroup">
+          <button class="btn btn-sm active" data-lang="all">한/영</button>
+          <button class="btn btn-sm" data-lang="ko">한국어</button>
+          <button class="btn btn-sm" data-lang="en">영문 원문</button>
+        </div>
+      </div>
+      <div id="newsList" class="news-grid">
+        <div class="muted" style="font-size:13px;padding:12px 0;">최신 반도체·AI·채권 뉴스를 검색하고 있습니다...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">🔍 전체 기술적·거시 지표 스냅샷</h3>
+      <div class="table-wrap">
+        <table class="data-table" id="indicatorSnapshotTable"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: INTERACTIVE CHART -->
+  <section id="tab-chart" class="tab-panel hidden">
+    <div class="card">
+      <div class="chart-toolbar">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <div class="btn-group tf-group" id="chartTfGroup">
+            <button class="btn btn-sm active" data-tf="1d">📅 일봉</button>
+            <button class="btn btn-sm" data-tf="15m">⏱️ 15분봉 (Yahoo)</button>
+            <button class="btn btn-sm" data-tf="15m_binance">🟡 15분봉 (바이낸스 24H)</button>
+          </div>
+          <div class="btn-group" id="chartSpanGroup">
+            <button class="btn btn-sm" data-span="63">3개월</button>
+            <button class="btn btn-sm active" data-span="126">6개월</button>
+            <button class="btn btn-sm" data-span="252">1년</button>
+            <button class="btn btn-sm" data-span="504">2년</button>
+            <button class="btn btn-sm" data-span="1260">5년</button>
+            <button class="btn btn-sm" data-span="99999">전체</button>
+          </div>
+          <div class="btn-group hidden" id="chartIntradaySpanGroup">
+            <button class="btn btn-sm" data-ibars="26">1일</button>
+            <button class="btn btn-sm" data-ibars="78">3일</button>
+            <button class="btn btn-sm active" data-ibars="130">5일</button>
+            <button class="btn btn-sm" data-ibars="260">2주</button>
+            <button class="btn btn-sm" data-ibars="546">1개월</button>
+            <button class="btn btn-sm" data-ibars="99999">60일</button>
+          </div>
+          <div class="btn-group hidden" id="chartBinanceSpanGroup">
+            <button class="btn btn-sm" data-bbars="24">6시간</button>
+            <button class="btn btn-sm" data-bbars="96">24시간</button>
+            <button class="btn btn-sm active" data-bbars="288">3일</button>
+            <button class="btn btn-sm" data-bbars="480">5일</button>
+            <button class="btn btn-sm" data-bbars="1000">10일</button>
+          </div>
+        </div>
+        <div class="btn-group">
+          <button id="toggleCandle" class="btn btn-sm active">캔들</button>
+          <button id="toggleBB" class="btn btn-sm active">볼린저</button>
+          <button id="toggleSMA" class="btn btn-sm active">이평선</button>
+          <button id="toggleMarkers" class="btn btn-sm active">매매마커</button>
+        </div>
+      </div>
+
+      <div id="intradayStatusBar" class="intraday-status hidden"></div>
+
+      <div class="chart-box">
+        <div id="chartTooltip" class="chart-tooltip hidden"></div>
+        <div id="priceChartMount" class="chart-main-pane"></div>
+        <div id="subChartMount" class="chart-sub-pane"></div>
+      </div>
+
+      <div class="chart-toolbar" style="margin-top:10px;margin-bottom:0;">
+        <div class="btn-group" id="subModeGroup">
+          <button class="btn btn-sm active" data-sub="rsi">RSI(14)/RSI(2)</button>
+          <button class="btn btn-sm" data-sub="score">매수·매도 점수</button>
+          <button class="btn btn-sm" data-sub="drawdown">고점 대비 낙폭</button>
+          <button class="btn btn-sm" data-sub="macro">VIX 공포지수</button>
+        </div>
+        <div id="chartLegendText" class="muted" style="font-size:12px;">
+          ▲ 초록: 분할매수 · ▼ 노랑: 1차익절 · ▼ 파랑: 전량익절 · ▼ 빨강: 손절 (모바일: 두 손가락 핀치줌 · 좌우 스와이프 · Powered by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style="color:var(--blue);text-decoration:none;">TradingView Lightweight Charts</a>)
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: BACKTEST -->
+  <section id="tab-backtest" class="tab-panel hidden">
+    <div class="card">
+      <h3 class="card-title">
+        <span>🧪 과매도 분할매수·역추세 전략 백테스트</span>
+        <div class="btn-group" id="btPeriodGroup">
+          <button class="btn btn-sm" data-years="1">1년</button>
+          <button class="btn btn-sm" data-years="3">3년</button>
+          <button class="btn btn-sm active" data-years="5">5년</button>
+          <button class="btn btn-sm" data-years="10">10년</button>
+          <button class="btn btn-sm" data-years="99">전체</button>
+        </div>
+      </h3>
+
+      <div class="preset-row" id="presetRow"></div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>분할 매수 횟수 <span id="lblMaxTranches" class="info">5회</span></label>
+          <input type="range" id="btMaxTranches" min="2" max="10" step="1" value="5">
+        </div>
+        <div class="field">
+          <label>진입 매수점수 기준 <span id="lblEntryThresh" class="info">55점</span></label>
+          <input type="range" id="btEntryThresh" min="40" max="75" step="1" value="55">
+        </div>
+        <div class="field">
+          <label>추가 분할 하락 간격 <span id="lblAddDrop" class="info">7.5%</span></label>
+          <input type="range" id="btAddDrop" min="3" max="18" step="0.5" value="7.5">
+        </div>
+        <div class="field">
+          <label>1차 분할익절 목표 <span id="lblPartialTp" class="info">+16%</span></label>
+          <input type="range" id="btPartialTp" min="8" max="40" step="1" value="16">
+        </div>
+        <div class="field">
+          <label>과열 매도점수 기준 <span id="lblExitThresh" class="info">66점</span></label>
+          <input type="range" id="btExitThresh" min="50" max="85" step="1" value="66">
+        </div>
+        <div class="field">
+          <label>ATR 트레일링 배수 <span id="lblAtrTrail" class="info">2.6x</span></label>
+          <input type="range" id="btAtrTrail" min="1.5" max="4.5" step="0.1" value="2.6">
+        </div>
+        <div class="field">
+          <label>방어 손절선 (0=해제) <span id="lblHardStop" class="info">-28%</span></label>
+          <input type="range" id="btHardStop" min="0" max="45" step="2" value="28">
+        </div>
+        <div class="field">
+          <label>거시·VIX·SOXX 필터</label>
+          <select id="btMacroFilter" class="ctrl-select">
+            <option value="1" selected>적용 (하락장/VIX 급등 방어)</option>
+            <option value="0">미적용 (순수 기술적 지표만)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>편도 슬리피지 (수수료 0.1% 외)</label>
+          <select id="btSlippage" class="ctrl-select">
+            <option value="0">0 bps (없음)</option>
+            <option value="5" selected>5 bps (0.05% 현실적 기본)</option>
+            <option value="15">15 bps (0.15% 변동성 급등 보수적)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>대기 현금 이자 (MMF/단기채)</label>
+          <select id="btCashYield" class="ctrl-select">
+            <option value="0" selected>0% (보수적 기본)</option>
+            <option value="3.5">연 3.5% (달러 RP/MMF)</option>
+            <option value="4.5">연 4.5% (미국 단기채 SGOV)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>체결 기준</label>
+          <select id="btExecMode" class="ctrl-select">
+            <option value="nextOpen" selected>익일 시가 체결 (Look-Ahead 배제)</option>
+            <option value="close">당일 종가 체결 (장마감 동시호가)</option>
+          </select>
+        </div>
+        <div class="field" id="btInfiniteSplitsField">
+          <label>무한매수 분할수 <span id="lblInfiniteSplits" class="info">40회</span></label>
+          <input type="range" id="btInfiniteSplits" min="20" max="60" step="5" value="40">
+        </div>
+        <div class="field" id="btSmaBufferField">
+          <label>200일선 스위칭 버퍼 <span id="lblSmaBuffer" class="info">±3.0%</span></label>
+          <input type="range" id="btSmaBuffer" min="0.5" max="6" step="0.5" value="3.0">
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-4" id="btSummaryCards" style="margin-bottom:14px;"></div>
+
+    <div class="card">
+      <div class="chart-toolbar">
+        <span id="btEquityTitle" style="font-weight:700;font-size:14px;">누적 자산 곡선 & 최대낙폭(MDD) 비교 (초기 자금 $10,000 · 익일 시가 체결 · 수수료+슬리피지 반영)</span>
+        <button id="toggleLogScale" class="btn btn-sm">로그 스케일: OFF</button>
+      </div>
+      <div class="chart-box">
+        <canvas id="equityCanvas" class="chart-eq-canvas"></canvas>
+        <canvas id="ddCompareCanvas" class="chart-dd-canvas"></canvas>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 class="card-title">📊 전략 vs 단순보유 상세 성과 비교</h3>
+        <div class="table-wrap"><table class="data-table" id="btCompareTable"></table></div>
+      </div>
+      <div class="card">
+        <h3 class="card-title">📅 연도별 수익률 비교 (%)</h3>
+        <div class="table-wrap"><table class="data-table" id="btYearlyTable"></table></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 class="card-title">🧭 시장 레짐별 진입 성과 분석</h3>
+        <div class="table-wrap"><table class="data-table" id="btRegimeTable"></table></div>
+      </div>
+      <div class="card">
+        <h3 class="card-title">🔬 과최적화 점검 (전반 60% vs 후반 40% Walk-Forward)</h3>
+        <div id="btWalkForwardBox"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">🧾 최근 매매 사이클 내역 (최신순)</h3>
+      <div class="table-wrap"><table class="data-table" id="btTradesTable"></table></div>
+    </div>
+  </section>
+
+  <!-- TAB 4: MONEY MANAGEMENT SIMULATOR -->
+  <section id="tab-money" class="tab-panel hidden">
+    <div class="card">
+      <h3 class="card-title">💰 분할매수 비중 · ATR 손절가 · 트레일링 스탑 시뮬레이터</h3>
+      <div class="form-grid">
+        <div class="field">
+          <label>총 투자 예산 (USD $)</label>
+          <input type="number" id="mmBudget" class="ctrl-input" value="10000" min="100" step="500">
+        </div>
+        <div class="field">
+          <label>환율 (원/달러)</label>
+          <input type="number" id="mmFx" class="ctrl-input" value="1380" min="900" step="10">
+        </div>
+        <div class="field">
+          <label>분할 횟수 (2~10회)</label>
+          <input type="number" id="mmTranches" class="ctrl-input" value="5" min="2" max="10" step="1">
+        </div>
+        <div class="field">
+          <label>분할 비중 방식</label>
+          <select id="mmWeightMode" class="ctrl-select">
+            <option value="pyramid" selected>피라미드형 (저점일수록 비중 확대)</option>
+            <option value="equal">균등 분할 (매 차수 동일 금액)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>추가 매수 하락 간격 (%)</label>
+          <input type="number" id="mmStepDrop" class="ctrl-input" value="7.5" min="2" max="20" step="0.5">
+        </div>
+        <div class="field">
+          <label>현재 보유 주수 (신규는 0)</label>
+          <input type="number" id="mmCurShares" class="ctrl-input" value="0" min="0" step="1">
+        </div>
+        <div class="field">
+          <label>현재 평균 매수단가 ($)</label>
+          <input type="number" id="mmCurAvg" class="ctrl-input" value="0" min="0" step="0.1">
+        </div>
+        <div class="field">
+          <label>ATR 손절 배수 / 트레일링 배수</label>
+          <div style="display:flex;gap:6px;">
+            <input type="number" id="mmAtrStop" class="ctrl-input" value="2.5" min="1" max="5" step="0.1" title="ATR 손절 배수">
+            <input type="number" id="mmAtrTrail" class="ctrl-input" value="2.6" min="1" max="5" step="0.1" title="트레일링 배수">
+          </div>
+        </div>
+        <div class="field">
+          <label>1차 분할익절 목표 (%)</label>
+          <input type="number" id="mmTp1" class="ctrl-input" value="16" min="5" max="60" step="1">
+        </div>
+        <div class="field">
+          <label>2차 전량익절 목표 (%)</label>
+          <input type="number" id="mmTp2" class="ctrl-input" value="30" min="10" max="100" step="1">
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-4" id="mmLevelCards" style="margin-bottom:14px;"></div>
+
+    <div class="card">
+      <h3 class="card-title">
+        <span>🪜 차수별 분할매수 시나리오 표</span>
+        <span id="mmSpacingHint" class="muted" style="font-size:12px;"></span>
+      </h3>
+      <div class="table-wrap"><table class="data-table" id="mmLadderTable"></table></div>
+    </div>
+  </section>
+
+  <!-- TAB 5: BINANCE LEVERAGE LIQUIDATION CALCULATOR -->
+  <section id="tab-leverage" class="tab-panel hidden">
+    <div class="card">
+      <h3 class="card-title">
+        <span>⚡ 바이낸스(USDⓈ-M) 레버리지 배율별 청산가 시뮬레이터</span>
+        <span class="pill pill-amber">참고용 시뮬레이션 · 선청산 경고 포함</span>
+      </h3>
+
+      <div class="muted" style="font-size:12px;margin-bottom:12px;padding:8px 11px;border-radius:8px;background:rgba(148,163,184,0.08);border:1px solid var(--border);">
+        ℹ️ 미국 주식 ETF(SOXL)와 암호화폐/무기한 선물 계약은 별개 상품입니다. 본 계산기는 <b>참고용 추정치</b>이며, 실제 청산가는 거래소 티어별 유지증거금(MMR·Cum), 마크가격, 8시간 펀딩비에 따라 차이가 날 수 있습니다.
+      </div>
+
+      <div class="grid-2" style="margin-bottom:12px;">
+        <div>
+          <div class="muted" style="font-size:12px;font-weight:600;margin-bottom:5px;">포지션 방향</div>
+          <div class="seg-toggle">
+            <button id="btnLevLong" class="seg-btn active-long">🟢 롱 (Long · 상승 베팅)</button>
+            <button id="btnLevShort" class="seg-btn">🔴 숏 (Short · 하락 베팅)</button>
+          </div>
+        </div>
+        <div>
+          <div class="muted" style="font-size:12px;font-weight:600;margin-bottom:5px;">마진 모드</div>
+          <div class="seg-toggle">
+            <button id="btnLevIsolated" class="seg-btn active-mode">🔒 격리 (Isolated · 권장)</button>
+            <button id="btnLevCross" class="seg-btn">🌐 교차 (Cross · 지갑 전체 담보)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field" style="margin-bottom:14px;">
+        <label>
+          <span>레버리지 배율 (1x ~ 125x)</span>
+          <span id="lblLevMult" class="info" style="font-size:16px;font-weight:800;">10x</span>
+        </label>
+        <input type="range" id="levMultiplier" min="1" max="125" step="1" value="10">
+        <div class="lev-quick-bar" id="levQuickBar">
+          <button class="btn btn-sm" data-lev="2">2x</button>
+          <button class="btn btn-sm" data-lev="3">3x</button>
+          <button class="btn btn-sm" data-lev="5">5x</button>
+          <button class="btn btn-sm active" data-lev="10">10x</button>
+          <button class="btn btn-sm" data-lev="15">15x</button>
+          <button class="btn btn-sm" data-lev="20">20x</button>
+          <button class="btn btn-sm" data-lev="25">25x</button>
+          <button class="btn btn-sm" data-lev="50">50x</button>
+          <button class="btn btn-sm" data-lev="75">75x</button>
+          <button class="btn btn-sm" data-lev="100">100x</button>
+        </div>
+      </div>
+
+      <div id="binanceLevLiveBar" class="binance-lev-bar hidden"></div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>
+            <span>진입 가격 (USDT)</span>
+            <span style="display:inline-flex;gap:4px;flex-wrap:wrap;">
+              <button id="btnFillSoxlPrice" class="btn btn-sm" style="min-height:22px;padding:0 6px;font-size:11px;">SOXL가</button>
+              <button id="btnFillBinanceMark" class="btn btn-sm" style="min-height:22px;padding:0 6px;font-size:11px;border-color:rgba(245,158,11,0.45);color:#fcd34d;">🟡 마크가</button>
+              <button id="btnFillBtcPrice" class="btn btn-sm" style="min-height:22px;padding:0 6px;font-size:11px;">BTC 90k</button>
+            </span>
+          </label>
+          <input type="number" id="levEntryPrice" class="ctrl-input" value="30" min="0.0001" step="any">
+        </div>
+        <div class="field">
+          <label>투입 증거금 / 마진 (USDT)</label>
+          <input type="number" id="levMargin" class="ctrl-input" value="1000" min="1" step="50">
+        </div>
+        <div class="field" id="levWalletField">
+          <label>선물 지갑 총 잔고 (교차 시, USDT)</label>
+          <input type="number" id="levWallet" class="ctrl-input" value="3000" min="1" step="100">
+        </div>
+        <div class="field" id="levExtraField">
+          <label>추가 투입 마진 (격리 청산방어, USDT)</label>
+          <input type="number" id="levExtraMargin" class="ctrl-input" value="0" min="0" step="50">
+        </div>
+        <div class="field">
+          <label>목표 익절가 TP (USDT, 선택)</label>
+          <input type="number" id="levTpPrice" class="ctrl-input" value="34.5" min="0" step="any">
+        </div>
+        <div class="field">
+          <label>손절가 SL (USDT, 선택)</label>
+          <input type="number" id="levSlPrice" class="ctrl-input" value="27.9" min="0" step="any">
+        </div>
+        <div class="field">
+          <label>유지증거금 티어 (MMR · Cum)</label>
+          <select id="levMmrSelect" class="ctrl-select">
+            <option value="auto_alt" selected>자동 계단식 티어 (알트·고변동 · 권장)</option>
+            <option value="auto_std">자동 계단식 티어 (BTC·ETH 공식 브래킷)</option>
+            <option value="fixed_0.4">수동 고정 0.4% (단일 티어)</option>
+            <option value="fixed_0.5">수동 고정 0.5% (단일 티어)</option>
+            <option value="fixed_1.0">수동 고정 1.0% (단일 티어)</option>
+            <option value="fixed_2.5">수동 고정 2.5% (단일 티어)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>거래 수수료 반영 (편도 %)</label>
+          <select id="levFeeSelect" class="ctrl-select">
+            <option value="0.05" selected>0.05% (바이낸스 테이커 기본)</option>
+            <option value="0.02">0.02% (바이낸스 메이커 지정가)</option>
+            <option value="0">0% (이론 청산가만 계산)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div id="levAlertBox" class="lev-alert hidden"></div>
+
+    <div class="grid-4" id="levSummaryCards" style="margin-bottom:14px;"></div>
+
+    <div class="card">
+      <h3 class="card-title">
+        <span>📊 레버리지 배율별 청산가 한눈에 비교 (2x ~ 100x)</span>
+        <span class="muted" style="font-size:12px;">현재 설정한 진입가·마진·방향·모드 기준</span>
+      </h3>
+      <div class="table-wrap"><table class="data-table" id="levCompareTable"></table></div>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">
+        <span>🪜 물타기(분할 진입) 시 평단가 & 청산가 변화 시뮬레이션</span>
+        <div style="display:flex;align-items:center;gap:6px;font-size:12px;">
+          <span class="muted">추가 진입 간격:</span>
+          <input type="number" id="levDcaStep" class="ctrl-input" value="5" min="1" max="20" step="1" style="width:74px;min-height:32px;padding:4px 8px;">
+          <span class="muted">%</span>
+        </div>
+      </h3>
+      <div class="table-wrap"><table class="data-table" id="levDcaTable"></table></div>
+      <p class="muted" style="font-size:12px;margin:10px 0 0;">
+        * 실제 바이낸스 강제청산은 최종 체결가가 아닌 <b>시장 평균가(Mark Price)</b> 기준으로 발동되며, 펀딩비(8시간마다 정산) 및 대규모 포지션의 계단식 티어(MMR 상승)에 따라 소폭 차이가 날 수 있습니다.
+      </p>
+    </div>
+  </section>
+
+  <!-- TAB 6: BEGINNER GUIDE -->
+  <section id="tab-guide" class="tab-panel hidden">
+    <div class="guide-hero">
+      <h2 style="margin:0 0 6px;font-size:20px;">📖 초보자를 위한 SOXL 지표별 매수·매도 완전 가이드</h2>
+      <p style="margin:0;font-size:13.5px;color:#cbd5e1;">
+        SOXL은 미국 반도체 지수의 하루 수익률을 <b>3배</b>로 추종합니다. 하루에 ±10% 이상 움직이는 일이 흔하므로,
+        <b>"한 번에 몰빵"을 피하고, 지표가 극단적 과매도일 때 나누어 사고, 과열될 때 기계적으로 익절</b>하는 것이 생존의 핵심입니다.
+      </p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card" style="border-color:rgba(16,185,129,0.4);">
+        <h3 class="card-title pos">🟢 언제 분할매수(진입) 해야 하나요?</h3>
+        <ul class="checklist">
+          <li><b>1. 매수 매력도 점수 55점 이상</b> (46~54점은 1단계 정찰, 72점 이상은 강한 과매도 적극 분할)</li>
+          <li><b>2. RSI(14)가 35 이하</b>이거나 단기 <b>RSI(2)가 10 이하</b>로 단기 투매가 나왔을 때</li>
+          <li><b>3. 볼린저밴드 %B가 15% 이하(하단 터치/이탈)</b> & 60일 고점 대비 <b>-18% ~ -35%</b> 이상 조정 받았을 때</li>
+          <li><b>4. 기초지수 SOXX가 200일선 위</b>에 있으면서 눌림목이 나올 때가 가장 승률이 높음</li>
+          <li><b>5. 공포지수 VIX가 24 이상 치솟았다가 꺾여 내려오기 시작할 때</b> (바닥 반전 골든 시그널)</li>
+          <li><b>6. 추가 매수 원칙</b>: 직전 매수가보다 최소 <b>7~8% 이상 더 하락</b>하고 <b>2거래일 이상</b> 지났을 때만 다음 차수 진입!</li>
+        </ul>
+      </div>
+
+      <div class="card" style="border-color:rgba(244,63,94,0.4);">
+        <h3 class="card-title neg">🔴 언제 분할매도(익절·손절) 해야 하나요?</h3>
+        <ul class="checklist">
+          <li><b>1. 1차 분할익절 (+15% ~ +20% 또는 매도 점수 55+):</b> 보유 수량의 <b>50%를 먼저 익절</b>해 현금을 확보합니다.</li>
+          <li><b>2. 극단 과열 전량익절 (매도 점수 72+):</b> RSI(14) 70 이상 · 볼린저 상단(%B 95%+) · 20일선 이격 +15% 이상이면 욕심부리지 않고 청산!</li>
+          <li><b>3. ATR 트레일링 스탑 (잔여 물량 보호):</b> 1차 익절 후 남은 물량은 <b>최근 고점 - (2.6 × ATR)</b> 가격을 이탈하면 자동 익절합니다.</li>
+          <li><b>4. VIX 13~14 이하(극단적 안도감):</b> 모두가 낙관할 때 변동성 급등이 오기 쉬우므로 수익 중이라면 비중을 줄입니다.</li>
+          <li><b>5. 방어 손절 원칙:</b> 분할매수가 절반 이상 들어갔는데도 설정 손절선(-25~-28%) 이탈 시, 또는 초급락 비상선 돌파 시 계좌 보호를 위해 리스크를 축소합니다.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card" style="border-color:rgba(245,158,11,0.45);">
+      <h3 class="card-title warn">🟡 초보자가 절대 피해야 할 4가지 함정</h3>
+      <div class="grid-2">
+        <div class="rationale-item warn">
+          <div class="rat-head">1) VIX 급등 진행 중 "떨어지는 칼날" 몰빵</div>
+          <p class="rat-detail">VIX가 20일 평균보다 20% 이상 치솟으며 빨간 경고가 뜰 때는 아직 패닉의 한가운데입니다. VIX가 고점을 찍고 하루라도 꺾이거나 SOXL 양봉 반전을 확인한 뒤 분할 진입하세요.</p>
+        </div>
+        <div class="rationale-item warn">
+          <div class="rat-head">2) SOXX 200일선 하회(하락 레짐)에서 빠른 분할 소진</div>
+          <p class="rat-detail">2022년 하락장처럼 기초지수 SOXX가 200일선 아래에서 꺾일 때는 SOXL이 -70~-85%까지 떨어질 수 있습니다. 이 레짐에서는 분할 간격을 10% 이상으로 넓히고 회당 금액을 줄여야 합니다.</p>
+        </div>
+        <div class="rationale-item warn">
+          <div class="rat-head">3) 3배 레버리지의 "음의 복리(변동성 끌림)" 무시</div>
+          <p class="rat-detail">기초지수가 오르내리며 제자리걸음을 해도 SOXL은 매일 3배 리밸런싱 때문에 서서히 녹습니다. 횡보장에서 장기 존버하지 말고, 목표 수익(+15%+) 구간에서 반드시 분할익절하세요.</p>
+        </div>
+        <div class="rationale-item warn">
+          <div class="rat-head">4) RSI 숫자 하나만 보고 매매하기</div>
+          <p class="rat-detail">강한 하락 추세에서는 RSI가 30 아래에 몇 주간 머물 수 있습니다. 반드시 <b>SOXX 기초지수 + VIX + 국채금리(TNX) + 볼린저밴드</b>를 종합한 "매수/매도 점수"와 함께 판단하세요.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">📊 핵심 지표별 숫자 읽는 법 요약표</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>지표명</th>
+              <th>의미 (초보자 해설)</th>
+              <th>🟢 매수 유리 구간</th>
+              <th>⚪ 중립</th>
+              <th>🔴 매도/경계 구간</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><b>RSI(14)</b></td><td>14일간 상승 vs 하락 힘의 비율</td><td class="pos">35 이하 (30 이하 강함)</td><td>40 ~ 60</td><td class="neg">68 이상 (72+ 과열)</td></tr>
+            <tr><td><b>RSI(2)</b></td><td>2일 초단기 급락·급등 스나이퍼</td><td class="pos">10 이하 (반등 탄력 큼)</td><td>25 ~ 75</td><td class="neg">90 이상</td></tr>
+            <tr><td><b>볼린저 %B</b></td><td>최근 20일 변동폭 내 현재 위치</td><td class="pos">15% 이하 (하단 이탈)</td><td>30% ~ 70%</td><td class="neg">90% 이상 (상단 돌파)</td></tr>
+            <tr><td><b>60일 고점 낙폭</b></td><td>최근 3개월 최고점 대비 하락률</td><td class="pos">-18% ~ -35% 이하</td><td>-5% ~ -15%</td><td class="neg">0% 부근 (신고가 과열)</td></tr>
+            <tr><td><b>SOXX 200일선</b></td><td>반도체 기초지수의 대세 추세선</td><td class="pos">200일선 위에서 눌림목</td><td>200일선 부근</td><td class="warn">200일선 하회(보수 진입)</td></tr>
+            <tr><td><b>VIX 공포지수</b></td><td>미국 주식시장 공포 심리 온도계</td><td class="pos">24+ 고점 후 하락 반전</td><td>15 ~ 21</td><td class="warn">급등 중(대기) / 14 이하(익절)</td></tr>
+            <tr><td><b>미 10년물 금리</b></td><td>반도체·기술주 할인율 압력</td><td class="pos">20일 변동 하락/안정</td><td>±15bp 이내</td><td class="neg">20일간 +35bp 이상 급등</td></tr>
+            <tr><td><b>ATR(14)</b></td><td>하루 평균 움직이는 달러 폭</td><td class="info">손절·익절 폭 계산 기준</td><td>보통 5~8%</td><td class="warn">9%+ 극심한 변동성</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">⏱️ 초보자 실전 3분 매매 루틴 (매일 미국장 마감 후)</h3>
+      <div class="guide-step">
+        <div class="guide-num">1</div>
+        <div><b>레짐부터 확인:</b> 상단 배지가 <b>상승 추세</b>인지 <b>하락/공포 레짐</b>인지 봅니다. 공포 급등 경고라면 오늘은 관망!</div>
+      </div>
+      <div class="guide-step">
+        <div class="guide-num">2</div>
+        <div><b>매수·매도 점수 확인:</b> 보유 중이 아닐 때는 <b>매수 매력도 55+</b>인지, 보유 중일 때는 <b>매도 압력 55+</b> 또는 <b>목표 수익률(+16%)</b> 도달 여부를 봅니다.</div>
+      </div>
+      <div class="guide-step">
+        <div class="guide-num">3</div>
+        <div><b>자금관리 탭에서 가격 확인:</b> 무리한 금액이 아닌 미리 정한 <b>분할 차수 금액</b>과 <b>ATR 손절/트레일링 스탑 가격</b>을 메모합니다.</div>
+      </div>
+      <div class="guide-step">
+        <div class="guide-num">4</div>
+        <div><b>다음 장 예약 주문 활용:</b> 감정에 흔들리지 않도록 증권사 앱에서 분할매수 지정가와 1차 익절(LOC/지정가)을 걸어두고 일상생활에 집중합니다.</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="disclaimer">
+    <b>투자 유의사항:</b> 본 프로그램은 통계적·기술적 지표와 과거 데이터를 바탕으로 매매 판단을 보조하는 분석 도구이며, 투자 자문이나 수익 보장이 아닙니다.
+    과거 백테스트 결과는 미래 수익을 보장하지 않으며, SOXL은 3배 일일 레버리지 ETF로 원금 손실 위험이 매우 크므로 모든 최종 매매 결정과 리스크 책임은 투자자 본인에게 있습니다.
+  </div>
+</main>
+
+<!-- iPhone Mobile Bottom Navigation Bar -->
+<nav class="mobile-bottom-nav" role="tablist">
+  <button class="m-nav-btn active" data-tab="signal"><span class="m-ico">🎯</span><span>시그널</span></button>
+  <button class="m-nav-btn" data-tab="chart"><span class="m-ico">📈</span><span>차트</span></button>
+  <button class="m-nav-btn" data-tab="backtest"><span class="m-ico">🧪</span><span>백테스트</span></button>
+  <button class="m-nav-btn" data-tab="money"><span class="m-ico">💰</span><span>자금</span></button>
+  <button class="m-nav-btn" data-tab="leverage"><span class="m-ico">⚡</span><span>청산가</span></button>
+  <button class="m-nav-btn" data-tab="guide"><span class="m-ico">📖</span><span>가이드</span></button>
+</nav>
+
+<!-- iPhone Connect, QR, HTTPS Tunnel & Offline Export Modal -->
+<div id="iphoneModal" class="modal-backdrop hidden">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 style="margin:0;font-size:17px;">📱 아이폰에서 SOXL 분석기 완벽 구동 가이드</h3>
+      <button id="btnCloseIphoneModal" class="btn btn-sm">닫기</button>
+    </div>
+
+    <div id="firewallStatusBox" style="margin-bottom:12px;"></div>
+
+    <div class="iphone-method">
+      <div class="iphone-method-title">방법 1) 같은 Wi-Fi에서 QR 스캔으로 실시간 접속 (집·개인 Wi-Fi)</div>
+      <p class="muted" style="font-size:12.5px;margin:0 0 8px;">
+        아이폰 카메라로 아래 QR 코드를 비추면 Safari에서 바로 열립니다.
+        접속이 안 되면 폴더 안의 <b><code>아이폰_방화벽_허용.bat</code></b>을 1회 실행해 Windows 방화벽 8765 포트를 허용해 주세요.
+      </p>
+      <div id="iphoneQrWrap" class="qr-card hidden">
+        <div id="iphoneQrBox"></div>
+        <div style="flex:1;min-width:0;">
+          <div id="lanUrlList"></div>
+          <div class="muted" style="font-size:11.5px;margin-top:6px;">
+            Safari 하단 공유 버튼 → <b>"홈 화면에 추가"</b>로 앱 아이콘 생성 가능
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="iphone-method">
+      <div class="iphone-method-title">방법 2) 외부망(LTE/5G) · 사내/기관 Wi-Fi 접속 (HTTPS 터널 · 강력 권장)</div>
+      <p class="muted" style="font-size:12.5px;margin:0;">
+        교육청·회사·공용 Wi-Fi는 기기 간 통신(AP 격리)과 방화벽이 차단되어 방법 1이 막힙니다.
+        폴더 안의 <b><code>아이폰_외부접속_터널실행.bat</code></b>을 실행하면 보안 <b>HTTPS 주소(<code>https://...trycloudflare.com</code>)</b>가 발급되어
+        <b>아이폰 LTE/5G·사내 Wi-Fi 어디서나</b> 완벽하게 구동되며 <b>PWA 오프라인 앱 설치</b>도 지원합니다!
+      </p>
+    </div>
+
+    <div class="iphone-method">
+      <div class="iphone-method-title">방법 3) 오프라인 스냅샷 HTML 저장 (차트 이미지 포함)</div>
+      <p class="muted" style="font-size:12.5px;margin:0 0 8px;">
+        ⚠️ 아이폰 카카오톡·파일 앱 기본 미리보기(QuickLook)는 iOS 보안상 JS를 차단합니다.
+        v2.0부터는 <b>차트 PNG 이미지 스냅샷을 함께 내장</b>해 미리보기에서도 오늘의 시그널·지표·차트를 그대로 확인할 수 있습니다.
+      </p>
+      <button id="btnExportMobileHtml" class="btn btn-primary" style="width:100%;">📥 아이폰용 스냅샷 HTML 저장하기</button>
+    </div>
+  </div>
+</div>
+
+<!-- Optional embedded data slot for standalone exported iPhone HTML -->
+<script id="embeddedMarketData" type="application/json"></script>
+<script id="embeddedNewsData" type="application/json"></script>
+<script src="js/vendor/lightweight-charts.standalone.production.js"></script>
+<script src="js/qr.js"></script>
+<script src="js/indicators.js"></script>
+<script src="js/backtest.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "SOXL ETF 멀티지표 타이밍 분석기",
+  "short_name": "SOXL 분석기",
+  "description": "SOXL 3배 레버리지 ETF 과매도 분할매수 · 백테스트 · 자금관리 · 청산가 분석기",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#070d19",
+  "theme_color": "#070d19",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
