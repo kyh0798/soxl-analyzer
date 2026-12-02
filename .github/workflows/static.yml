@@ -1,0 +1,8 @@
+c:\Users\경남교육청\soxl-timing-analyzer
+git init
+git add .
+git commit -m "SOXL Timing Analyzer v3.0"
+git branch -M main
+git remote add origin https://github.com/<kyh0798>/soxl
+-analyzer.git
+git push -u origin main
